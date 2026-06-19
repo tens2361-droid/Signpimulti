@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pi Browser Native Sandbox Injector (Mainnet Production)</title>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #121212; color: #e0e0e0; padding: 20px; margin: 0; }
+        .container { max-width: 550px; margin: 30px auto; background: #1e1e1e; padding: 30px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); border: 1px solid #333; }
+        h2 { color: #ffa500; text-align: center; font-size: 22px; margin-top: 0; }
+        .badge { background-color: #ffa500; color: black; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; display: inline-block; margin-bottom: 15px; }
+        label { display: block; margin: 15px 0 5px; color: #b0b0b0; font-size: 14px; font-weight: 500; }
+        input[type="text"] { width: 100%; padding: 12px; border-radius: 6px; border: 1px solid #444; background: #141414; color: #fff; box-sizing: border-box; font-size: 14px; }
+        input[type="text"]:focus { border-color: #ffa500; outline: none; }
+        button { width: 100%; padding: 14px; background: #ffa500; border: none; font-weight: bold; border-radius: 6px; cursor: pointer; margin-top: 25px; font-size: 16px; color: #000; }
+        button:hover { background: #e09400; }
+        #status { margin-top: 20px; padding: 12px; border-radius: 6px; display: none; font-size: 14px; line-height: 1.5; word-break: break-all; }
+        .success { background: #1b5e20; color: #c8e6c9; border: 1px solid #2e7d32; }
+        .error { background: #b71c1c; color: #ffcdd2; border: 1px solid #c62828; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Pi Browser Native Sandbox Injector</h2>
+    <div class="badge">⚠️ PRODUCTION MAINNET MODE</div>
+    
+    <label>Main Wallet Public Key (G...)</label>
+    <input type="text" id="sourceWallet" placeholder="GAA7P57XKVXNDOULYIBZYRW4IXWOQVP...">
+
+    <label>Partner / Backup Wallet Public Key (G...)</label>
+    <input type="text" id="backupWallet" placeholder="GCPGGSFWZP7RD4NSM6TCR2OG4CRLID...">
+
+    <label>Main Wallet Secret Seed (S...)</label>
+    <input type="text" id="passphrase" placeholder="SCUJRT774H55T4DBSDZIU2TAGI6GYA...">
+
+    <button onclick="executeNativeMainnet()">Sign & Inject via Mainnet WebView</button>
+
+    <div id="status"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stellar-sdk/10.4.1/stellar-sdk.js"></script>
+
+<script>
+    async function executeNativeMainnet() {
+        const statusDiv = document.getElementById('status');
+        statusDiv.style.display = 'none';
+        
+        const sourceWallet = document.getElementById('sourceWallet').value.trim();
+        const backupWallet = document.getElementById('backupWallet').value.trim();
+        const secretSeed = document.getElementById('passphrase').value.trim();
+
+        if(!sourceWallet || !backupWallet || !secretSeed) {
+            alert("Bhai pehle saare inputs complete copy-paste karo!");
+            return;
+        }
+
+        try {
+            statusDiv.className = 'success';
+            statusDiv.style.display = 'block';
+            statusDiv.innerText = "Connecting to Pi Mainnet Production Node... Fetching sequence...";
+
+            // 1. Pointing straight to Mainnet Core Gateway
+            const server = new StellarSdk.Server("https://api.mainnet.minepi.com");
+
+            // 2. Fetch fresh production account state
+            const accountResponse = await server.loadAccount(sourceWallet);
+            const currentSequenceStr = accountResponse.sequenceNumber().toString();
+
+            statusDiv.innerText = "Sequence Synced (" + currentSequenceStr + "). Overriding Mainnet fee buffer...";
+
+            const account = new StellarSdk.Account(sourceWallet, currentSequenceStr);
+
+            // 3. Mainnet Transaction Builder with forced high-priority integer fee
+            const transaction = new StellarSdk.TransactionBuilder(account, {
+                fee: 600000, // Hardforced 600,000 Stroops fee cushion to bypass mainnet congestion blocks
+                networkPassphrase: "Pi Network ;" // 🛠️ CRITICAL MAINNET PASSPHRASE STRING
+            })
+            .addOperation(StellarSdk.Operation.setOptions({
+                masterWeight: 1,
+                lowThreshold: 1, // Safe mapping configuration standard  
+                medThreshold: 2,
+                highThreshold: 2,
+                signer: {
+                    ed25519PublicKey: backupWallet,
+                    weight: 1
+                }
+            }))
+            .setTimeout(180)
+            .build(); 
+
+            statusDiv.innerText = "Signing transaction locally inside secure browser session...";
+
+            // 4. Crypto local signing via browser sandbox
+            const sourceKeypair = StellarSdk.Keypair.fromSecret(secretSeed);
+            transaction.sign(sourceKeypair);
+
+            statusDiv.innerText = "Signature embedded. Injecting live XDR container straight to Mainnet Ledger...";
+
+            // 5. Native Mainnet deployment call
+            const response = await server.submitTransaction(transaction);
+
+            statusDiv.className = 'success';
+            statusDiv.innerText = "🔥 BOOM! BOOM! SABAASH BHAI! Multisig configuration successfully applied on Pi Mainnet live ledger! Response Code: 200 OK";
+
+        } catch (err) {
+            statusDiv.className = 'error';
+            statusDiv.style.display = 'block';
+            
+            let errorMessage = err.message;
+            if (err.response && err.response.data && err.response.data.extras) {
+                errorMessage += " | Mainnet Rejection Reason: " + JSON.stringify(err.response.data.extras.result_codes);
+            }
+            statusDiv.innerText = "Execution Blocked: " + errorMessage;
+        }
+    }
+</script>
+</body>
+</html>
